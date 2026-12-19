@@ -57,7 +57,8 @@ rex hosts check
   a host that points back at this Mac.
 - **Check who can connect.** `.tailscale.allow_tailnet_members` in the same output is
   `false` when only the node's owner is admitted. `true` admits any caller the tailnet
-  lets through.
+  lets through. To close that, see
+  [Stop serving Rex on the tailnet](#stop-serving-rex-on-the-tailnet).
 
 ## Give a host both addresses
 
@@ -68,10 +69,74 @@ all, so pass every one you want to keep:
 rex hosts edit devbox --endpoint ssh://devbox --endpoint https://devbox-rex.<tailnet>.ts.net
 ```
 
-The help says endpoints are tried "in turn". With SSH listed first and both reachable,
-preview.25 used the Tailscale address. That fits the agent guide: "A direct Rex connection
-is preferred if it is available, otherwise SSH is a great fallback." Falling back from one
-to the other is not tested. `rex -S devbox server status` shows the endpoint in use.
+`rex -S devbox server status` shows the endpoint in use. The help says endpoints are tried
+"in turn", but the listed order did not decide it on preview.25:
+
+- **A direct address beats SSH.** With SSH listed first and both reachable, Rex used the
+  Tailscale address. The agent guide says the same: "A direct Rex connection is preferred
+  if it is available, otherwise SSH is a great fallback."
+- **The last address that worked seems to go first.** Between two `ssh://` addresses, Rex
+  kept using the one it had connected through before.
+- **A dead address can use up the whole time limit.** With an address that never answers
+  first, Rex reported both as `timed out`, at 10 seconds and again with `--timeout 30s`.
+  Set `ConnectTimeout` in `~/.ssh/config` so ssh gives up sooner. With 3 seconds, Rex
+  reached the second address in 3.6 seconds, and in 0.5 the next time.
+
+## Stop serving Rex on the tailnet
+
+Do this when a host no longer needs to be open to your tailnet, for example after a
+workshop. You keep access through SSH, which can itself run over Tailscale. Tested
+2026-12-19 with the host on preview.21: its 20 sessions kept running.
+
+A server signed in with an ACL tag cannot simply go back to owner-only access. Remote
+Access says a tagged device "has no owner, so it needs one of these options to let anyone
+in." Turn the node off instead.
+
+1. Add two ssh aliases on the Mac you connect from, one for each network. The second uses
+   the host's own Tailscale name, not its `*-rex` name, so the Tailscale app must be
+   running on both machines and the host must allow SSH logins.
+
+   ```text
+   Host devbox
+     HostName 192.0.2.10
+     ConnectTimeout 3
+
+   # Same machine over Tailscale. HostKeyAlias reuses its known host key.
+   Host devbox-ts
+     HostName devbox.<tailnet>.ts.net
+     HostKeyAlias 192.0.2.10
+     ConnectTimeout 3
+   ```
+
+2. Point the Rex host at both, and check each one. Do not go on until both answer.
+
+   ```sh
+   rex hosts edit devbox --endpoint ssh://devbox --endpoint ssh://devbox-ts
+   rex -S ssh://devbox server status
+   rex -S ssh://devbox-ts server status
+   ```
+
+3. Turn the node off on the host itself. With `-S`, Rex refuses: `operation requires a
+   local Unix server endpoint`. This is the path on a Mac; on Linux, use `rex`.
+
+   ```sh
+   ssh devbox '"$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" server tailscale off'
+   ```
+
+4. Check the result. `server status` should say `tailscale: disabled` with the same
+   session count, and the old address should time out.
+
+   ```sh
+   rex -S devbox server status
+   rex -S https://devbox-rex.<tailnet>.ts.net server status
+   ```
+
+- **It stays off after a restart** unless the server starts with `--tailscale`. The help
+  says "a restarted server returns to its start flags". Not tested with a restart.
+- **Other devices lose the `*-rex` address.** That includes Rex on a phone, if it connects
+  that way.
+- **To undo it,** run `server tailscale on` on the host the same way. `off` keeps the
+  saved login. A tagged server also needs `--allow-tailnet-members`. Not tested.
 
 ## Install Rex on a host
 
