@@ -6,11 +6,11 @@ The [exe.dev post](https://blog.exe.dev/rex) ("Rex-on-exe") makes the case for i
 VMs isolate agents and let them run in parallel. The three commands quoted from that
 post below were checked against the page.
 
-**Mostly not exercised.** As of 2026-11-27 one host is configured, over Tailscale, and
-`rex hosts check` reports it `not reachable from here ... timed out`. The one live check:
-`rex -S ssh://nohost.invalid ls` made preview.21 run ssh, which failed with
-`Could not resolve hostname`, so preview.21 accepts `ssh://` addresses. Everything
-else is from the installed `--help`, the agent guide (`rex skill show`), and
+**Connecting is tested; running work is not.** On 2026-12-18 this Mac (preview.25)
+reached another Mac (preview.21) over SSH and over Tailscale. `rex hosts add`, `edit`,
+`remove` and `check` were run, and so were `ls`, `whoami` and `server status` with `-S`.
+Installing Rex on a host, starting agents there, and port forwarding are not exercised.
+Those parts are from the installed `--help`, the agent guide (`rex skill show`), and
 [Remote Access](https://www.superlogical.com/rex/docs/linux/remote-access.md). Run the
 checks in order the first time and fix this page with what you see.
 
@@ -26,10 +26,52 @@ rex hosts add devbox ssh://alice@devbox      # then: rex -S devbox ...
 ```
 
 The address form is `ssh://[USER@]HOST[:PORT][/SOCKET]`. "Without a socket, Rex finds
-the SSH user's personal server or starts it if none is running." On the host, `rex`
-must be on the `PATH` that ssh sessions get, or in `~/.local/bin`.
+the SSH user's personal server or starts it if none is running." The docs want `rex` on
+the `PATH` that ssh sessions get, or in `~/.local/bin`. The Mac tested here had neither,
+only Rex.app with its server already running, and `ssh://devbox` still connected.
 
-`rex hosts add LABEL ENDPOINT...` takes several endpoints, tried in turn.
+To name the socket yourself, percent-encode the spaces. This is the default path on a Mac:
+
+```sh
+rex hosts add devbox 'ssh://devbox/Users/you/Library/Application%20Support/rex/server.sock'
+```
+
+`HOST` can be an alias from `~/.ssh/config`. Rex runs ssh with `BatchMode=yes`, so ssh
+cannot prompt. Run `ssh devbox` once yourself to accept a new host key, and add a
+passphrase-protected key to ssh-agent.
+
+## Reach a host over Tailscale
+
+Run `rex server status` on the host and copy its `https:` address. Then, on this Mac:
+
+```sh
+rex hosts add devbox https://devbox-rex.<tailnet>.ts.net
+rex hosts check
+```
+
+- **Install Tailscale on the Mac you connect from.** Rex's built-in Tailscale was running
+  here, but the CLI still failed with `no such host`, and `rex hosts check` said
+  `name does not resolve`. Both worked once Tailscale itself was installed and signed in.
+- **Check that the address is not your own.** Each server has its own `*-rex` name.
+  `rex whoami --json` shows this Mac's under `.tailscale.dns_name`. Adding that one makes
+  a host that points back at this Mac.
+- **Check who can connect.** `.tailscale.allow_tailnet_members` in the same output is
+  `false` when only the node's owner is admitted. `true` admits any caller the tailnet
+  lets through.
+
+## Give a host both addresses
+
+`rex hosts add LABEL ENDPOINT...` takes several endpoints. `rex hosts edit` replaces them
+all, so pass every one you want to keep:
+
+```sh
+rex hosts edit devbox --endpoint ssh://devbox --endpoint https://devbox-rex.<tailnet>.ts.net
+```
+
+The help says endpoints are tried "in turn". With SSH listed first and both reachable,
+preview.25 used the Tailscale address. That fits the agent guide: "A direct Rex connection
+is preferred if it is available, otherwise SSH is a great fallback." Falling back from one
+to the other is not tested. `rex -S devbox server status` shows the endpoint in use.
 
 ## Install Rex on a host
 
@@ -121,7 +163,8 @@ doc's warning: "A connection to a server can do anything that server can".
 A `unix://` endpoint through your own `ssh -L` forward also works, but per
 `rex hosts add --help` only "on a device where the path exists". Prefer `ssh://`.
 
-**Host lists: the docs and the CLI disagree.** Remote Access says "`rex hosts` today is
-CLI-only. It doesn't sync to your GUI client". preview.21's `rex hosts --help` says
-"Your home keeps your hosts, so every device that follows the same home sees the same
-list." Not tested.
+**The app and the CLI share one host list, and the app can undo a removal.** Remote Access
+says "`rex hosts` today is CLI-only. It doesn't sync to your GUI client". On preview.25
+that is out of date: the server log shows Rex.app reading and writing the same list. A
+host the app had saved came back within a second of `rex hosts remove`, written by the
+app. Remove such a host in the app. The one host added with the CLI stayed removed.

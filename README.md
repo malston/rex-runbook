@@ -78,7 +78,7 @@ Everything below builds on that one call.
 | 3   | [spawn-helper-agent](recipes/03-spawn-helper-agent.md)       | Have one agent create and supervise another                    |
 | 4   | [run-and-wait-output](recipes/04-run-and-wait-output.md)     | Run a test or server in a pane and check its result            |
 | 5   | [keep-sessions-running](recipes/05-keep-sessions-running.md) | Quit, restart, or upgrade without losing agents (docs only)    |
-| 6   | [remote-hosts](recipes/06-remote-hosts.md)                   | Run agents on another machine and forward its ports (untested) |
+| 6   | [remote-hosts](recipes/06-remote-hosts.md)                   | Run agents on another machine, forward its ports (part tested) |
 | 7   | [report-program-status](recipes/07-report-program-status.md) | Make your own script show up as an agent                       |
 
 ## Scripts
